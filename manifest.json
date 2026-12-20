@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Dusk Switch",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Uses a site's native dark mode when it has one, otherwise darkens it with CSS.",
   "homepage_url": "https://github.com/sevas/dusk-switch",
   "browser_specific_settings": {
