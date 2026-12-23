@@ -1,34 +1,10 @@
 // Native dark mode is already requested by background.js. Here we check the result:
-// if the page still renders light, the site has no dark mode, so invert it with CSS.
+// if the page still renders light, the site has no dark mode, so darken.js recolours it.
 // Until that can be judged, a plain dark cover hides the page so it never flashes white.
-
-const makeStyle = css => Object.assign(document.createElement("style"), { textContent: css });
 
 const cover = makeStyle(`
   html { background: #141414 !important; }
   body { opacity: 0 !important; }`);
-
-// invert(0.92) maps white to #141414 instead of pure black. Media gets the inverse of that
-// (1.19 = 1 / 0.84); very saturated colours still fade a bit, because filters clip out-of-range
-// values. Nested media must not be undone twice.
-const MEDIA = `:is(img, video, canvas, iframe, embed, object, [style*="background-image"])`;
-const invert = makeStyle(`
-  html { filter: invert(0.92) hue-rotate(180deg) !important; background: #fff !important; }
-  ${MEDIA} { filter: invert(1) hue-rotate(180deg) contrast(1.19) !important; }
-  ${MEDIA} ${MEDIA} { filter: none !important; }`);
-
-// [r, g, b, a] of any computed colour. Non-rgb() ones (oklch, color(), ...) are converted by a canvas.
-function rgba(color) {
-  if (color.startsWith("rgb")) {
-    const [r, g, b, a = 1] = color.match(/[\d.]+/g).map(Number);
-    return [r, g, b, a];
-  }
-  const ctx = document.createElement("canvas").getContext("2d");
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 1, 1);
-  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-  return [r, g, b, a / 255];
-}
 
 // Is the background visible behind `el` dark? undefined = can't tell (it's a picture).
 function darkBehind(el) {
@@ -64,8 +40,8 @@ async function update() {
   const enabled = active && !off.includes(location.hostname);
   if (enabled && !ready) return; // keep the cover
   cover.remove();
-  invert.remove(); // our styles change the background, so measure without them
-  if (enabled && !pageIsDark()) document.documentElement.append(invert);
+  undarken(); // measure the page's own colours
+  if (enabled && !pageIsDark()) darken();
 }
 
 function judge() {

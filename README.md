@@ -3,7 +3,7 @@
 A small Firefox extension that makes every website dark.
 
 - **Native first:** tells sites you prefer dark mode, so sites with their own dark theme use it.
-- **CSS fallback:** if a page still renders light, it inverts the page's colours (images and videos are kept normal).
+- **CSS fallback:** if a page still renders light, it gives backgrounds, text and borders dark versions of their own colours. Images and videos are only dimmed, never recoloured.
 - **Per-site toggle:** turn the fallback off for any site from the toolbar popup.
 - **Schedule:** optionally only run between two times, e.g. 19:00–07:00.
 
@@ -14,7 +14,7 @@ Requires Firefox 140 or later (142 on Android).
 | | Without | With Dusk Switch |
 |---|---|---|
 | **Site with a native dark theme** (GitHub switches to its own) | ![GitHub, light](docs/github-before.png) | ![GitHub, native dark](docs/github-after.png) |
-| **Site without one** (Hacker News gets the CSS fallback) | ![Hacker News, light](docs/hn-before.png) | ![Hacker News, inverted](docs/hn-after.png) |
+| **Site without one** (Hacker News gets the CSS fallback) | ![Hacker News, light](docs/hn-before.png) | ![Hacker News, darkened](docs/hn-after.png) |
 
 The toolbar popup, with the per-site toggle and the schedule:
 
@@ -61,7 +61,8 @@ node test.js
 
 - Pages stay plain dark until they can be judged: usually a moment, at most about 1.5 seconds once content starts arriving.
 - Darkness is judged from background colours at 25 points on screen, so a page mostly covered by background images can be misjudged.
-- On inverted pages, very saturated colours in images look slightly faded.
+- Dark icons or logos that are image files can be hard to see, because images are never recoloured.
+- Images set as CSS backgrounds keep their colours but aren't dimmed.
 - Turning a site off only disables the CSS fallback; sites with native dark mode still follow the global setting.
 - The schedule is checked once a minute.
 

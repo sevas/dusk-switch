@@ -6,7 +6,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const red = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#c83232"/></svg>');
 const img = `style="position:absolute;left:0;top:0;width:200px;height:200px"`;
-const GREY = [20, 20, 20], RED = [169, 74, 74]; // #c83232 after both filters: slightly faded, still red
+const GREY = [20, 20, 20], RED = [160, 40, 40]; // #c83232 at 80% brightness
 
 // name: [html, expected colour at (600,400), expected colour at (100,100) if different]
 const pages = {
@@ -21,6 +21,14 @@ const pages = {
   image: [`<img ${img} src='${red}'>`, GREY, RED],
   picture: [`<picture><img ${img} src='${red}'></picture>`, GREY, RED],
   nested: [`<div style="background-image:none"><img ${img} src='${red}'></div>`, GREY, RED],
+  yellowImage: [`<img ${img} src='${red.replace("c83232", "e6e68c")}'>`, GREY, [184, 184, 112]],
+  cssImage: [`<style>div{background:url("${red}")}</style><div ${img}></div>`, GREY, [200, 50, 50]],
+  ampersand: [`<style>div{background:linear-gradient(#0000,#0000),url("${red}#a&b}c")}</style><div ${img}></div>`, GREY, [200, 50, 50]],
+  darkHeader: [`<div ${img.replace("200px;height", "100%;height")} class=h></div><style>.h{background:#102030}</style>`, GREY, "dark"],
+  added: [`<script>setTimeout(()=>{const d=document.createElement("div");d.style="background:#fff;position:absolute;inset:0";document.body.append(d)},100)</script>`, GREY],
+  restyled: [`<style>.x{background:#fff;position:absolute;inset:0;transition:all .1s}</style><div id=d></div><script>setTimeout(()=>d.className="x",100)</script>`, GREY],
+  shadow: [`<div id=h></div><script>h.attachShadow({mode:"closed"}).innerHTML="<style>p{background:#fff;position:absolute;inset:0;margin:0}</style><p>hi"</script>`, GREY],
+  hover: ["<style>div{position:absolute;inset:0}div:hover{background:#fff}</style><div>hi</div>", GREY],
   csp: ["<p>hi", GREY],
 };
 
@@ -64,8 +72,15 @@ const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 6);
       const at = await pixels();
       const got = at(600, 400);
       check(name, main ? near(got, main) : Math.max(...got) < 80, got.join());
-      if (corner) check(name + " media", near(at(100, 100), corner), at(100, 100).join());
+      const c = at(100, 100);
+      if (corner) check(name + " corner", corner === "dark" ? Math.max(...c) < 60 : near(c, corner), c.join());
     }
+
+    // Hovering must not bring a light background back, and text must stay light on it.
+    await page.goto(base + "hover");
+    await page.mouse.move(600, 400);
+    await sleep(300);
+    check("hover", near((await pixels())(600, 400), GREY), (await pixels())(600, 400).join());
 
     // While loading: never light. After the 1.5 s cap: shown, still dark.
     for (const [name, final] of [["slowLight", GREY], ["slowNative", [10, 10, 48]]]) {
