@@ -48,10 +48,20 @@ and creates a GitHub release with the signed `.xpi` attached. Listing details fo
 1. Add repo secrets `AMO_API_KEY` and `AMO_API_SECRET` ([get keys](https://addons.mozilla.org/developers/addon/api/key/)).
 2. Bump `version` in `manifest.json`, commit, then tag and push: `git tag v1.0.1 && git push --tags`.
 
+## Test
+
+Checks real pixels in headless Firefox (set `FIREFOX` if it isn't in the default Windows location):
+
+```sh
+npm i --no-save puppeteer pngjs
+node test.js
+```
+
 ## Limitations
 
-- Pages without a native dark mode may flash white while loading.
-- Darkness is judged from the `html`/`body` background, so a dark site that paints its background on an inner element can be wrongly inverted.
+- Pages stay plain dark until they can be judged: usually a moment, at most about 1.5 seconds once content starts arriving.
+- Darkness is judged from background colours at 25 points on screen, so a page mostly covered by background images can be misjudged.
+- On inverted pages, very saturated colours in images look slightly faded.
 - Turning a site off only disables the CSS fallback; sites with native dark mode still follow the global setting.
 - The schedule is checked once a minute.
 
