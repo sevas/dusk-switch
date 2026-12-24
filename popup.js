@@ -1,3 +1,5 @@
+document.getElementById("version").textContent = `v${browser.runtime.getManifest().version}`;
+
 // Schedule: dark mode only between two times (background.js enforces it).
 (async () => {
   const [sched, from, to] = ["sched", "from", "to"].map(id => document.getElementById(id));

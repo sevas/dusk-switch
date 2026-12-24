@@ -13,7 +13,7 @@
     "gecko_android": { "strict_min_version": "142.0" }
   },
   "permissions": ["browserSettings", "storage", "activeTab", "alarms"],
-  "icons": { "48": "icon.svg", "96": "icon.svg" },
+  "icons": { "32": "icon.svg", "64": "icon.svg", "128": "icon.svg" },
   "browser_action": { "default_title": "Dusk Switch", "default_popup": "popup.html", "default_icon": "icon.svg" },
   "background": { "scripts": ["background.js"] },
   "content_scripts": [{
