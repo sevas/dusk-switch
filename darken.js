@@ -7,9 +7,12 @@ const BASE = `
 const FREEZE = "*, ::before, ::after { transition: none !important; }";
 const SKIP = new Set(["head", "script", "style", "link", "meta", "title", "template", "noscript", "br"]);
 
+// For !important rules the first layer of the page wins, over any selector and any later layer. So all our
+// styles go in a layer, and are prepended to come before the page's own.
+const LAYER = "@layer dusk{";
 const makeStyle = css => {
   const s = document.createElementNS("http://www.w3.org/1999/xhtml", "style");
-  s.textContent = css;
+  s.textContent = LAYER + css + "}";
   return s;
 };
 
@@ -62,7 +65,10 @@ function recolor(color, kind) {
 
 // --- Measuring an element --------------------------------------------------------------------
 
-const COLOR_IN_GRADIENT = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/g;
+const COLOR_IN_LIST = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/g;
+
+// Is el in a layer that floats over the page, like a dialog or a banner?
+const floats = el => !!el && (getComputedStyle(el).position === "fixed" || floats(el.parentElement));
 
 function declarations(el, s) {
   const out = [];
@@ -76,12 +82,20 @@ function declarations(el, s) {
   if (native) return "";
 
   set("color", s.color, "text");
-  set("background-color", s.backgroundColor, "bg");
+  // The bars that draw a menu icon are backgrounds too, but have to stand out like text.
+  const [short, long] = [parseFloat(s.width), parseFloat(s.height)].sort((a, b) => a - b);
+  set("background-color", s.backgroundColor, short <= 6 && long <= 60 ? "text" : "bg");
+  if (s.boxShadow !== "none") {
+    out.push(`box-shadow:${s.boxShadow.replace(COLOR_IN_LIST, c => recolor(c, "bg") ?? c)}!important`);
+  }
+  // Firefox paints a white page behind frames that don't share our dark color-scheme. That keeps their dark
+  // text readable, but a see-through frame that holds a dialog would hide the whole page.
+  if (el.localName === "iframe" && floats(el)) out.push("color-scheme:light!important");
   if (s.backgroundImage.includes("gradient(")) {
     const kind = s.backgroundClip.includes("text") ? "text" : "bg";
     // Split off url(...) so nothing inside an address is touched.
     const image = s.backgroundImage.split(/(url\("(?:[^"\\]|\\.)*"\))/)
-      .map(p => (p.startsWith("url(") ? p : p.replace(COLOR_IN_GRADIENT, c => recolor(c, kind) ?? c))).join("");
+      .map(p => (p.startsWith("url(") ? p : p.replace(COLOR_IN_LIST, c => recolor(c, kind) ?? c))).join("");
     out.push(`background-image:${image}!important`);
   }
   for (const side of ["Top", "Right", "Bottom", "Left"]) {
@@ -125,7 +139,7 @@ let on = false;
 function addRoot(root) {
   const parent = root === document ? document.documentElement : root;
   const base = makeStyle(BASE), sheet = makeStyle([...ids].flatMap(([r, id]) => ruleTexts(r, id)).join("\n"));
-  parent.append(base, sheet);
+  parent.prepend(base, sheet);
   const observer = new MutationObserver(onMutations);
   observer.observe(root, {
     subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ["class", "style"],
@@ -157,7 +171,7 @@ function flush() {
   const freezes = [];
   for (const [root, { base, sheet }] of roots) {
     const f = makeStyle(FREEZE);
-    (root === document ? document.documentElement : root).append(f);
+    (root === document ? document.documentElement : root).prepend(f);
     freezes.push(f);
     base.disabled = sheet.disabled = true;
   }
@@ -171,8 +185,9 @@ function flush() {
   });
   for (const { base, sheet } of roots.values()) {
     base.disabled = sheet.disabled = false;
+    const layer = sheet.sheet.cssRules[0];
     for (const rules of fresh) {
-      for (const rule of ruleTexts(rules, ids.get(rules))) sheet.sheet.insertRule(rule, sheet.sheet.cssRules.length);
+      for (const rule of ruleTexts(rules, ids.get(rules))) layer.insertRule(rule, layer.cssRules.length);
     }
   }
   for (const el of els) getComputedStyle(el).color; // settle before transitions come back
@@ -193,6 +208,14 @@ function schedule() {
 
 const COLOURFUL = /color|background|border|fill|stroke/;
 function onMutations(list) {
+  // Widgets that rewrite their innerHTML throw our styles out, or replace them with dead copies: start that root again.
+  for (const [root, { sheet, observer }] of roots) {
+    if (sheet.parentNode) continue;
+    observer.disconnect();
+    for (const s of root.querySelectorAll("style")) if (s.textContent.startsWith(LAYER)) s.remove();
+    addRoot(root);
+    enqueue(root);
+  }
   for (const m of list) {
     if (m.type === "attributes") {
       // Scripts that animate position or size change `style` constantly: ignore those.
@@ -201,8 +224,7 @@ function onMutations(list) {
       enqueue(m.target);
     } else {
       for (const n of m.addedNodes) {
-        const ours = [...roots.values()].some(r => r.base === n || r.sheet === n);
-        if (n.localName === "style" && !ours && n.textContent !== FREEZE) enqueue(document); // new page styles
+        if (n.localName === "style" && !n.textContent.startsWith(LAYER)) enqueue(document); // new page styles
         else enqueue(n);
       }
     }

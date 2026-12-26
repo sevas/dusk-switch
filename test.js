@@ -28,7 +28,17 @@ const pages = {
   added: [`<script>setTimeout(()=>{const d=document.createElement("div");d.style="background:#fff;position:absolute;inset:0";document.body.append(d)},100)</script>`, GREY],
   restyled: [`<style>.x{background:#fff;position:absolute;inset:0;transition:all .1s}</style><div id=d></div><script>setTimeout(()=>d.className="x",100)</script>`, GREY],
   shadow: [`<div id=h></div><script>h.attachShadow({mode:"closed"}).innerHTML="<style>p{background:#fff;position:absolute;inset:0;margin:0}</style><p>hi"</script>`, GREY],
+  shadowRewritten: [`<div id=h></div><script>const r=h.attachShadow({mode:"open"});r.innerHTML="<style>p{background:#fff;position:absolute;inset:0;margin:0}</style><p>hi";setTimeout(()=>r.innerHTML+="<b>x</b>",150)</script>`, GREY],
   hover: ["<style>div{position:absolute;inset:0}div:hover{background:#fff}</style><div>hi</div>", GREY],
+  important: ["<style>#d#d{background:#fff!important;position:absolute;inset:0}</style><div id=d>hi</div>", GREY],
+  layered: ["<style>@layer a{div{background:#fff!important;position:absolute;inset:0}}</style><div>hi</div>", GREY],
+  overlay: ["<body style='margin:0'><div style='height:100vh'>hi</div><div style='position:fixed;inset:0;background:#000a'></div>", [7, 7, 7]],
+  frame: ["<p>hi<iframe srcdoc='<p>hi' style='position:fixed;inset:0;width:100%;height:100%;border:0'></iframe>", GREY],
+  frameInPage: ["<p>hi<iframe srcdoc='<p>hi' style='position:absolute;inset:0;width:100%;height:100%;border:0'></iframe>", [204, 204, 204]],
+  shadowColor: ["<div style='width:9px;height:9px;box-shadow:0 0 0 2000px #fff'></div>", GREY],
+  menuBars: ["<div style='position:absolute;left:80px;top:98px;width:40px;height:4px;background:#210040'></div>", GREY, "light"],
+  bigDarkHeader: ["<body style='margin:0;background:#fff'><div style='background:#0a0a30;height:100vh'></div><div style='position:absolute;left:0;top:0;width:200px;height:200px;background:#fff'></div>", [8, 8, 38], GREY],
+  fading: ["<style>*{transition:all 1s}body{margin:0;background:#fff}div{background:#fff;height:100vh}</style><div>hi</div><img src=/slowImage>", GREY],
   csp: ["<p>hi", GREY],
 };
 
@@ -37,6 +47,7 @@ const server = http.createServer(async (req, res) => {
   const headers = { "content-type": "text/html" };
   if (name === "csp") headers["content-security-policy"] = "default-src 'none'";
   res.writeHead(200, headers);
+  if (name === "slowImage") { await sleep(200); return res.end(); } // makes "load" come after the first verdict
   if (name.startsWith("slow")) { // sends some page, then stalls
     const bg = name === "slowNative" ? "#0a0a30" : "#fff";
     res.write(`<!DOCTYPE html><style>body{background:${bg}}</style><body><p>${"hi ".repeat(500)}`);
@@ -73,7 +84,7 @@ const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 6);
       const got = at(600, 400);
       check(name, main ? near(got, main) : Math.max(...got) < 80, got.join());
       const c = at(100, 100);
-      if (corner) check(name + " corner", corner === "dark" ? Math.max(...c) < 60 : near(c, corner), c.join());
+      if (corner) check(name + " corner", corner === "dark" ? Math.max(...c) < 60 : corner === "light" ? Math.min(...c) > 160 : near(c, corner), c.join());
     }
 
     // Hovering must not bring a light background back, and text must stay light on it.

@@ -23,13 +23,23 @@ function darkBehind(el) {
   return getComputedStyle(document.documentElement).colorScheme.includes("dark");
 }
 
-// Majority vote over a grid of points on screen, so wrappers that paint the page count.
+// What's on screen at a point, looking through banners, dialogs and their backdrops when there is a page behind.
+function elementAt(x, y) {
+  const stack = document.elementsFromPoint(x, y);
+  return stack.find(el => el !== document.body && el !== document.documentElement && !floats(el)) ?? stack[0];
+}
+
+// A vote over a grid of points on screen, so wrappers that paint the page count. It takes a clear majority:
+// a big dark header isn't a dark page, and recolouring a page that was dark already changes little.
 function pageIsDark() {
+  // A page that paints itself light is light, even when a dark header fills the first screen.
+  const [r, g, b, a] = document.body ? rgba(getComputedStyle(document.body).backgroundColor) : [0, 0, 0, 0];
+  if (a >= 0.5 && 0.2126 * r + 0.7152 * g + 0.0722 * b >= 128) return false;
   const at = [0.1, 0.3, 0.5, 0.7, 0.9];
-  const votes = at.flatMap(x => at.map(y => document.elementFromPoint(innerWidth * x, innerHeight * y)))
+  const votes = at.flatMap(x => at.map(y => elementAt(innerWidth * x, innerHeight * y)))
     .filter(Boolean).map(darkBehind).filter(v => v !== undefined);
   if (!votes.length) return !!darkBehind(document.body ?? document.documentElement);
-  return votes.filter(Boolean).length > votes.length / 2;
+  return votes.filter(Boolean).length >= votes.length * 0.75;
 }
 
 let ready = false; // is there enough page to judge?
@@ -41,7 +51,11 @@ async function update() {
   if (enabled && !ready) return; // keep the cover
   cover.remove();
   undarken(); // measure the page's own colours
-  if (enabled && !pageIsDark()) darken();
+  const freeze = makeStyle(FREEZE); // or colours still fading back from ours get judged
+  document.documentElement.prepend(freeze);
+  const dark = pageIsDark();
+  freeze.remove();
+  if (enabled && !dark) darken();
 }
 
 function judge() {
@@ -53,7 +67,7 @@ function judge() {
 if (document.documentElement?.localName === "html") { // not SVG or XML files
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   // Synchronous, before the first paint. A light scheme means we're outside the schedule.
-  if (scheme.matches) document.documentElement.append(cover);
+  if (scheme.matches) document.documentElement.prepend(cover);
   update();
   document.addEventListener("DOMContentLoaded", judge);
   addEventListener("load", judge); // late stylesheets can change the verdict
