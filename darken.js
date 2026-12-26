@@ -1,10 +1,12 @@
 // Recolours a light page: backgrounds, text and borders get a dark version of their own colour.
-// Images are never recoloured, only dimmed. content.js decides when to call darken()/undarken().
+// Images are only dimmed, except dark logos and icons, which are turned light. content.js decides when to call darken()/undarken().
 
 const BASE = `
   :root { color-scheme: dark !important; }
-  img, video, canvas, iframe, embed, object, image { filter: brightness(0.8) !important; }`;
+  iframe { color-scheme: dark !important; } /* the same as inside, or Firefox makes see-through frames opaque */
+  img, video, canvas, embed, object, image { filter: brightness(0.8) !important; }`;
 const FREEZE = "*, ::before, ::after { transition: none !important; }";
+const framed = window !== window.top;
 const SKIP = new Set(["head", "script", "style", "link", "meta", "title", "template", "noscript", "br"]);
 
 // For !important rules the first layer of the page wins, over any selector and any later layer. So all our
@@ -67,10 +69,43 @@ function recolor(color, kind) {
 
 const COLOR_IN_LIST = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/g;
 
-// Is el in a layer that floats over the page, like a dialog or a banner?
-const floats = el => !!el && (getComputedStyle(el).position === "fixed" || floats(el.parentElement));
+// url -> is it a dark logo, or the elements waiting for the answer
+const logos = new Map();
+function isDarkLogo(url, el) {
+  const known = logos.get(url);
+  if (typeof known === "boolean") return known;
+  if (known) known.add(el);
+  else {
+    const waiting = new Set([el]);
+    logos.set(url, waiting);
+    browser.runtime.sendMessage({ image: url }).catch(() => false).then(dark => {
+      logos.set(url, dark);
+      if (!dark || !on) return;
+      for (const e of waiting) queue.add(e);
+      schedule();
+    });
+  }
+  return false;
+}
 
-function declarations(el, s) {
+// The address of the image el consists of, if it's small enough for a logo or an icon.
+function logoUrl(el, s, pseudo) {
+  const isImg = !pseudo && el.localName === "img";
+  const height = pseudo ? parseFloat(s.height) : el.getBoundingClientRect().height;
+  if (!(height <= 150) || s.filter !== "none") return "";
+  let url = isImg ? el.currentSrc : s.backgroundImage.match(/^url\("((?:[^"\\]|\\.)*)"\)$/)?.[1].replace(/\\(.)/g, "$1");
+  if (!url || /\.jpe?g\b/i.test(url)) return "";
+  if (!isImg) {
+    if (!height) return "";
+    // Flipping the element would flip its text too, unless that's only there for screen readers.
+    const shows = n => (n.nodeType === Node.TEXT_NODE ? n.data.trim() && s.textIndent === "0px" && s.fontSize !== "0px"
+      : n.nodeType === Node.ELEMENT_NODE && n.getBoundingClientRect().width > 2);
+    if (!pseudo && [...el.childNodes].some(shows)) return "";
+  }
+  return url;
+}
+
+function declarations(el, s, pseudo) {
   const out = [];
   const set = (prop, color, kind) => {
     const c = recolor(color, kind);
@@ -84,13 +119,14 @@ function declarations(el, s) {
   set("color", s.color, "text");
   // The bars that draw a menu icon are backgrounds too, but have to stand out like text.
   const [short, long] = [parseFloat(s.width), parseFloat(s.height)].sort((a, b) => a - b);
-  set("background-color", s.backgroundColor, short <= 6 && long <= 60 ? "text" : "bg");
+  // So are icons cut out with a mask.
+  const icon = (short <= 6 && long <= 60) || s.maskImage.includes("url(");
+  set("background-color", s.backgroundColor, icon ? "text" : "bg");
+  const logo = logoUrl(el, s, pseudo);
+  if (logo && isDarkLogo(logo, el)) out.push("filter:invert(1) hue-rotate(180deg) brightness(0.9)!important");
   if (s.boxShadow !== "none") {
     out.push(`box-shadow:${s.boxShadow.replace(COLOR_IN_LIST, c => recolor(c, "bg") ?? c)}!important`);
   }
-  // Firefox paints a white page behind frames that don't share our dark color-scheme. That keeps their dark
-  // text readable, but a see-through frame that holds a dialog would hide the whole page.
-  if (el.localName === "iframe" && floats(el)) out.push("color-scheme:light!important");
   if (s.backgroundImage.includes("gradient(")) {
     const kind = s.backgroundClip.includes("text") ? "text" : "bg";
     // Split off url(...) so nothing inside an address is touched.
@@ -114,11 +150,11 @@ function rulesFor(el) {
   for (const pseudo of ["", "::before", "::after"]) {
     const s = getComputedStyle(el, pseudo || null);
     if (pseudo && (s.content === "none" || s.content === "normal")) continue;
-    const d = declarations(el, s);
+    const d = declarations(el, s, pseudo);
     if (d) rules.push([pseudo, d]);
   }
-  // A page that paints nothing at all shows the browser's own canvas: give it our grey.
-  if (el === document.documentElement && document.body) {
+  // A page that paints nothing at all shows the browser's own canvas: give it our grey. A frame shows the page behind.
+  if (!framed && el === document.documentElement && document.body) {
     const bare = [el, document.body].every(e => {
       const s = getComputedStyle(e);
       return s.backgroundImage === "none" && rgba(s.backgroundColor)[3] === 0;
@@ -135,6 +171,9 @@ const ids = new Map(); // rules -> number used in the data-dusk attribute
 let queue = new Set();
 let scheduled = 0;
 let on = false;
+
+// Rich text editors often live in a frame, and what's in there gets saved or sent: leave no marks.
+const isEditor = () => framed && (document.designMode === "on" || !!document.body?.isContentEditable);
 
 function addRoot(root) {
   const parent = root === document ? document.documentElement : root;
@@ -163,6 +202,7 @@ function enqueue(node) {
 function flush() {
   scheduled = 0;
   if (!on || !queue.size) return;
+  if (isEditor()) return undarken();
   if (ids.size > 5000) { undarken(); return darken(); } // animated colours pile up rules: start afresh
   const start = performance.now();
   const els = [...queue].filter(el => el.isConnected);
@@ -237,11 +277,17 @@ function onPointer(e) {
   for (const n of e.composedPath()) if (n.nodeType === Node.ELEMENT_NODE) queue.add(n);
   schedule();
 }
-const onSheetLoad = e => { if (e.target.localName === "link") { enqueue(document); schedule(); } };
-const LISTENERS = [["pointerover", onPointer], ["pointerout", onPointer], ["focusin", onPointer], ["focusout", onPointer], ["load", onSheetLoad]];
+function onLoad(e) {
+  if (e.target.localName === "link") enqueue(document);
+  else if (e.target.localName === "img") {
+    if (e.target.height <= 150) queue.add(e.target); // could be a logo
+  }
+  schedule();
+}
+const LISTENERS = [["pointerover", onPointer], ["pointerout", onPointer], ["focusin", onPointer], ["focusout", onPointer], ["load", onLoad]];
 
 function darken() {
-  if (on) return;
+  if (on || isEditor()) return;
   on = true;
   addRoot(document);
   enqueue(document);

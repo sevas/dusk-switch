@@ -61,8 +61,8 @@ node test.js
 
 - Pages stay plain dark until they can be judged: usually a moment, at most about 1.5 seconds once content starts arriving.
 - Darkness is judged from background colours at 25 points on screen, so a page mostly covered by background images can be misjudged.
-- Dark icons or logos that are image files can be hard to see, because images are never recoloured.
-- Embedded frames (some cookie dialogs, players and widgets) are dimmed, not recoloured.
+- Dark logos and icons that are image files are turned light when they're small, see-through and have few colours. Others can be hard to see, because images are otherwise only dimmed.
+- Text editors inside a frame stay light, so that nothing of the extension ends up in what you write.
 - Images set as CSS backgrounds keep their colours but aren't dimmed.
 - Turning a site off only disables the CSS fallback; sites with native dark mode still follow the global setting.
 - The schedule is checked once a minute.

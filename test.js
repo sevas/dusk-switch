@@ -6,6 +6,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const red = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#c83232"/></svg>');
 const img = `style="position:absolute;left:0;top:0;width:200px;height:200px"`;
+const svg = inner => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="140">${inner}</svg>`;
+const uri = s => "data:image/svg+xml," + encodeURIComponent(s).replace(/'/g, "%27");
+const LOGO = svg('<rect x="50" y="50" width="100" height="80" fill="#111"/>'); // see-through around a dark shape
+const small = `style="position:absolute;left:0;top:0;width:200px;height:140px"`;
+const fill = "position:fixed;inset:0;width:100%;height:100%;border:0";
 const GREY = [20, 20, 20], RED = [160, 40, 40]; // #c83232 at 80% brightness
 
 // name: [html, expected colour at (600,400), expected colour at (100,100) if different]
@@ -33,8 +38,21 @@ const pages = {
   important: ["<style>#d#d{background:#fff!important;position:absolute;inset:0}</style><div id=d>hi</div>", GREY],
   layered: ["<style>@layer a{div{background:#fff!important;position:absolute;inset:0}}</style><div>hi</div>", GREY],
   overlay: ["<body style='margin:0'><div style='height:100vh'>hi</div><div style='position:fixed;inset:0;background:#000a'></div>", [7, 7, 7]],
-  frame: ["<p>hi<iframe srcdoc='<p>hi' style='position:fixed;inset:0;width:100%;height:100%;border:0'></iframe>", GREY],
-  frameInPage: ["<p>hi<iframe srcdoc='<p>hi' style='position:absolute;inset:0;width:100%;height:100%;border:0'></iframe>", [204, 204, 204]],
+  frame: [`<p>hi<iframe srcdoc='<p>hi' style='${fill}'></iframe>`, GREY],
+  frameWhite: [`<p>hi<iframe srcdoc='<body style="background:#fff">hi' style='${fill}'></iframe>`, GREY],
+  frameElsewhere: [`<p>hi<script>document.write('<iframe src="http://localhost:'+location.port+'/white" style="${fill}"></iframe>')</script>`, GREY],
+  frameOnNative: [`<style>body{background:#fff}@media(prefers-color-scheme:dark){body{background:#0a0a30}}</style><p>hi<iframe srcdoc='<p>hi' style='${fill}'></iframe>`, [10, 10, 48]],
+  frameBackdrop: [`<p>hi<iframe srcdoc='<div style="position:fixed;inset:0;background:#000b"><div style="position:absolute;left:58%;top:60%;width:9%;height:15%;background:#fff">' style='${fill}'></iframe>`, GREY],
+  frameEditor: [`<p>hi<iframe srcdoc='<body contenteditable style="background:#fff">hi' style='${fill}'></iframe>`, [255, 255, 255]],
+  logo: [`<img ${small} src='${uri(LOGO)}'>`, GREY, "light"],
+  logoElsewhere: [`<script>document.write('<img ${small} src="http://localhost:'+location.port+'/logo.svg">')</script>`, GREY, "light"],
+  logoLate: [`<img id=i ${small}><script>setTimeout(()=>i.src="${uri(LOGO)}",150)</script>`, GREY, "light"],
+  logoBackground: [`<style>a{background:url("${uri(LOGO)}")}a span{position:absolute;width:1px;height:1px;overflow:hidden}</style><a ${small}><span>Name</span></a>`, GREY, "light"],
+  logoWithText: [`<style>a{background:url("${uri(LOGO)}")}</style><a ${small}>Name</a>`, GREY, "dark"],
+  logoOnWhite: [`<img ${small} src='${uri(svg('<rect width="200" height="140" fill="#fff"/><rect x="50" y="50" width="100" height="80" fill="#111"/>'))}'>`, GREY, "dark"],
+  cutOut: [`<img ${small} src='${uri(svg(Array.from({ length: 40 }, (_, i) => `<rect x="${50 + i * 2.5}" y="50" width="2.5" height="80" fill="hsl(${i * 9} 80% ${8 + i % 5 * 6}%)"/>`).join("")))}'>`, GREY, "dark"],
+  mask: [`<style>i{background:#111;mask:url("${uri(LOGO)}")}</style><i ${small}></i>`, GREY, "light"],
+  frameInPage: ["<p>hi<iframe srcdoc='<p>hi' style='position:absolute;inset:0;width:100%;height:100%;border:0'></iframe>", GREY],
   shadowColor: ["<div style='width:9px;height:9px;box-shadow:0 0 0 2000px #fff'></div>", GREY],
   menuBars: ["<div style='position:absolute;left:80px;top:98px;width:40px;height:4px;background:#210040'></div>", GREY, "light"],
   bigDarkHeader: ["<body style='margin:0;background:#fff'><div style='background:#0a0a30;height:100vh'></div><div style='position:absolute;left:0;top:0;width:200px;height:200px;background:#fff'></div>", [8, 8, 38], GREY],
@@ -45,8 +63,10 @@ const pages = {
 const server = http.createServer(async (req, res) => {
   const name = req.url.slice(1);
   const headers = { "content-type": "text/html" };
+  if (name === "logo.svg") headers["content-type"] = "image/svg+xml";
   if (name === "csp") headers["content-security-policy"] = "default-src 'none'";
   res.writeHead(200, headers);
+  if (name === "logo.svg") return res.end(LOGO);
   if (name === "slowImage") { await sleep(200); return res.end(); } // makes "load" come after the first verdict
   if (name.startsWith("slow")) { // sends some page, then stalls
     const bg = name === "slowNative" ? "#0a0a30" : "#fff";
@@ -60,7 +80,7 @@ const server = http.createServer(async (req, res) => {
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 6);
 
 (async () => {
-  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  await new Promise(r => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}/`;
   const browser = await puppeteer.launch({
     browser: "firefox", headless: true, defaultViewport: { width: 1000, height: 600 },
